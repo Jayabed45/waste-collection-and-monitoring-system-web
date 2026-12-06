@@ -47,7 +47,10 @@ export default function Home() {
           <div className="landing-eyebrow"><span /> COMMUNITY OPERATIONS</div>
           <h1 id="landing-title">A cleaner community starts with <em>better coordination.</em></h1>
           <p className="hero-description">Plan collection schedules, coordinate service routes, and keep daily operations on track from one place.</p>
-          <button className="primary-button hero-button" type="button" disabled title="The app download package has not been added yet">Download the app</button>
+          <a className="primary-button hero-button" href="https://expo.dev/artifacts/eas/p-_cIEAGmPYaq7pEeodMrYCWRBIFFgMCef9YdB6-a_o.apk" download="waste-collection-android-v1.0.0.apk">
+            Download Android app <span aria-hidden="true">↓</span>
+          </a>
+          <p className="hero-download-meta">Android APK · Version 1.0.0 (7)</p>
         </div>
         <div className="landing-visual">
           <Image className="landing-mascot" src="/Img/1.png" alt="A cheerful panda recycling mascot holding up a phone with recycling symbols." fill sizes="(max-width: 720px) 80vw, 440px" priority />
