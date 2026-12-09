@@ -679,7 +679,7 @@ export async function saveAdminRecord(section: string, id: string | null, values
     await request("areas", payload); return;
   }
   if (section === "routes") {
-    const payload = { route_name: values.route_name.trim(), area_id: values.area_id, barangays: values.barangays.split(",").map((item) => item.trim()).filter(Boolean), route_path: parseRoutePath(values.route_path), ...(id ? { is_active: values.is_active === "true" } : { created_by: actorId }) };
+    const payload = { route_name: values.route_name.trim(), area_id: values.area_id, barangays: [], route_path: parseRoutePath(values.route_path), ...(id ? { is_active: values.is_active === "true" } : { created_by: actorId }) };
     await request("routes", payload); return;
   }
   if (section === "schedules") {
