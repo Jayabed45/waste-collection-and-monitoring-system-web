@@ -412,7 +412,7 @@ export async function getAdminEditorOptions(): Promise<AdminEditorOptions> {
   const [areas, routes, schedules, collectors, trucks] = await Promise.all([
     adminRequest<AdminSectionRow[]>("areas?select=id,name,city,province,is_active&order=name.asc&limit=300"),
     adminRequest<AdminSectionRow[]>("routes?select=id,route_name,is_active,area_id,barangays&order=route_name.asc&limit=300"),
-    adminRequest<AdminSectionRow[]>("schedules?select=id,route_id,collection_date,start_time,status&order=collection_date.desc&limit=300"),
+    adminRequest<AdminSectionRow[]>("schedules?select=id,route_id,collection_date,start_time,end_time,status&order=collection_date.desc&limit=300"),
     adminRequest<AdminSectionRow[]>("profiles?select=id,full_name,status&role=eq.collector&order=full_name.asc&limit=300"),
     adminRequest<AdminSectionRow[]>("trucks?select=id,truck_number,status&order=truck_number.asc&limit=300"),
   ]);
@@ -421,7 +421,7 @@ export async function getAdminEditorOptions(): Promise<AdminEditorOptions> {
   return {
     areas: areaOptions,
     routes: routes.map((row) => ({ id: String(row.id), label: String(row.route_name), status: row.is_active ? "active" : "inactive", areaId: row.area_id ? String(row.area_id) : undefined, barangays: Array.isArray(row.barangays) ? row.barangays.map(String) : [] })),
-    schedules: schedules.map((row) => ({ id: String(row.id), label: `${row.collection_date} · ${routeById.get(String(row.route_id)) ?? "Route"} · ${String(row.start_time).slice(0, 5)}`, status: String(row.status), routeId: String(row.route_id) })),
+    schedules: schedules.map((row) => ({ id: String(row.id), label: `${row.collection_date} · ${routeById.get(String(row.route_id)) ?? "Route"} · ${String(row.start_time).slice(0, 5)}`, status: row.status === "scheduled" && (String(row.collection_date) < philippinesDateISO() || (String(row.collection_date) === philippinesDateISO() && String(row.end_time).slice(0, 5) <= new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()))) ? "expired" : String(row.status), routeId: String(row.route_id) })),
     collectors: collectors.map((row) => ({ id: String(row.id), label: String(row.full_name || "Collector"), status: String(row.status) })),
     trucks: trucks.map((row) => ({ id: String(row.id), label: String(row.truck_number), status: String(row.status) })),
   };
@@ -700,7 +700,9 @@ export async function saveAdminRecord(section: string, id: string | null, values
     return;
   }
   if (section === "assignments") {
-    const scheduleIds = (id ? [values.schedule_ids.split(",")[0]] : values.schedule_ids.split(",")).map((value) => value.trim()).filter(Boolean);
+    const scheduleIds = [...new Set((values.schedule_ids ?? "").split(",").map((value) => value.trim()).filter(Boolean))];
+    if (id && scheduleIds.length !== 1) throw new Error("Select exactly one schedule when editing an assignment.");
+    if (!values.collector_id || !values.truck_id) throw new Error("Select an active collector and an available truck.");
     if (!scheduleIds.length) throw new Error("Select at least one upcoming route schedule.");
     const schedules = await adminRequest<Array<{ id: string; collection_date: string; start_time: string; end_time: string; status: string; route_id: string }>>(`schedules?select=id,collection_date,start_time,end_time,status,route_id&id=in.(${scheduleIds.map(encodeURIComponent).join(",")})`);
     const [collector] = await adminRequest<Array<{ status: string }>>(`profiles?select=status&id=eq.${encodeURIComponent(values.collector_id)}&role=eq.collector&limit=1`);
@@ -715,11 +717,11 @@ export async function saveAdminRecord(section: string, id: string | null, values
     const assignments = await adminRequest<Array<{ id: string; schedule_id: string; collector_id: string; truck_id: string }>>("assignments?select=id,schedule_id,collector_id,truck_id&limit=5000");
     const conflict = assignments.find((assignment) => assignment.id !== id && scheduleIds.includes(assignment.schedule_id) && (assignment.collector_id === values.collector_id || assignment.truck_id === values.truck_id));
     if (conflict) throw new Error("The selected collector or truck is already assigned to one of these schedules.");
-    for (const scheduleId of scheduleIds) {
-      const payload = { collector_id: values.collector_id, truck_id: values.truck_id, schedule_id: scheduleId, assigned_by: actorId };
-      const result = await adminRequest<Array<{ id: string }>>(`assignments${id ? `?id=eq.${encodeURIComponent(id)}` : ""}`, { method, headers: { Prefer: "return=representation" }, body: JSON.stringify(payload) });
-      const assignmentId = id ?? result?.[0]?.id;
-      if (assignmentId) void adminFunction("deliver-user-notifications", { assignmentId }).catch((error) => console.warn("Assignment saved, but notification delivery could not be started.", error));
+    const payloads = scheduleIds.map((scheduleId) => ({ collector_id: values.collector_id, truck_id: values.truck_id, schedule_id: scheduleId, assigned_by: actorId }));
+    const result = await adminRequest<Array<{ id: string }>>(`assignments${id ? `?id=eq.${encodeURIComponent(id)}` : ""}`, { method, headers: { Prefer: "return=representation" }, body: JSON.stringify(id ? payloads[0] : payloads) });
+    if (!result?.length) throw new Error("No assignment was saved. Check administrator permissions and refresh.");
+    for (const assignment of result) {
+      void adminFunction("deliver-user-notifications", { assignmentId: assignment.id }).catch((error) => console.warn("Assignment saved, but notification delivery could not be started.", error));
     }
     return;
   }
